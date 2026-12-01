@@ -1,5 +1,7 @@
 .ipynb_checkpoints/**
 **.ipynb
+# ...except the shipped example's analysis notebook (keep its outputs cleared)
+!example/Analysis.ipynb
 **.pyc
 .DS_Store
 dev_tests/**
