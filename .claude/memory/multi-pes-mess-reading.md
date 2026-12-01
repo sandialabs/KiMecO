@@ -2,7 +2,7 @@
 name: multi-pes-mess-reading
 description: "How MessInputReader reads several MESS inputs into one SOP (shared items, energy alignment, header-key classes, per-PES Lennard-Jones layout) and how both writers give each file back in its own frame; the invariants and test pins to respect when changing the reader, the SOP or the MESS writers."
 type: project
-verified: 2026-11-03 against working tree (uncommitted strict-wells-per-pes step 1)
+verified: 2026-11-05 against ecd63d2 (sharing, alignment, perturbation); the rest 2026-11-03
 ---
 **Reading (`kimeco/readers/mess_input.py`)**
 - One input file = one PES; `pes_id` = index in `mess_inputs`. Slot index == `pes_id` only because
@@ -47,7 +47,9 @@ verified: 2026-11-03 against working tree (uncommitted strict-wells-per-pes step
   `TOLERANCE` 0.01 kcal/mol, inconsistent cycles stop). Stored `_energy` is in the aligned frame;
   the offset sits in `SOP.pes_file_data[k].energy_offset` (`PesFileData`, `kimeco/parameters.py`).
   `__we`/`__be` DB values are absolute aligned energies: changing the file order changes DB values,
-  not rates. Values are rounded to 1e-10, so both file orders write byte-identical files.
+  not rates. Exception: a fragment-only item keeps `_energy` 0.0 (`save_energy` with `frag=True`
+  never sets it), so its `__we` is its `dE` alone. Values are rounded to 1e-10, so both file orders
+  write byte-identical files.
 - Header keys: dispatched first on the exact first token (`_header_token`), before the old prefix
   branches (`GroundEnergyShiftMax` was once read as `GroundEnergy`). Classes: `SAME_IN_ALL_FILES_KEYS`
   (global: one value for every PES, a different value stops; presence in only some files does NOT
@@ -91,6 +93,12 @@ verified: 2026-11-03 against working tree (uncommitted strict-wells-per-pes step
   records items by `id()` in `_perturbed_in_cycle`, reset at the start of `perturb`, so a shared
   fragment or a well that is also a fragment is drawn once per call (`perturb_well` and the fragment
   loop of `perturb_bimolecular`). Calling `perturb_well` twice outside `perturb` skips the second.
+- Energies under perturbation: only wells and fragments carry a `dE`. A bimolecular has no parameter
+  of its own and moves by the `dE` of its fragments, in every PES holding it. A tight barrier does
+  not follow its sides: its absolute `_energy` changes only when `<bar>__be` is in `active_p`, and
+  the barrier > max(sides) check sits inside that branch (barriers are perturbed last), so an
+  inactive barrier is never checked against perturbed sides. A barrierless barrier has no `__be` in
+  `db_dict` and its energy is max(sides), so it does follow them.
 - The template path recomputes Eckart `WellDepth` from item energies (±0.01 vs AutoMech's value).
 
 **Contracts pinned by tests**
@@ -137,6 +145,7 @@ verified: 2026-11-03 against working tree (uncommitted strict-wells-per-pes step
 
 Sources: `kimeco/readers/mess_input.py::MessInputReader`, `::PesEnergyAlignment`, `::ColliderLine`;
 `kimeco/parameters.py::SOP.from_db_row`, `::PesFileData`, `::SOP.pes_ids`, `::SOP.shifted_hot_energies`;
-`kimeco/Perturbators/perturbator.py::already_perturbed`; `kimeco/writers/mess.py`;
+`kimeco/Perturbators/perturbator.py::already_perturbed`, `::perturb_barrier_energy`;
+`kimeco/bimolecular.py::Bimolecular.energy`; `kimeco/barrier.py::Barrier.energy`; `kimeco/writers/mess.py`;
 `kimeco/writers/automech_kin.py::_build_payload`; `kimeco/rate_coef.py::RateCo.__init__`;
 `tests/unit/test_mess_multi_pes_{read,write}_ci.py`, `test_sop_lj_per_pes_ci.py`.
